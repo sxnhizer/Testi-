@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru"><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Админка · Тренажёр ТАУ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f6fb,#0b0e15);--surface:light-dark(#ffffff,#131824);--ink:light-dark(#11141b,#eceff5);--mute:light-dark(#5d6475,#98a0b3);
+--line:light-dark(#e2e6ee,#252c3a);--panel:light-dark(#eef1f7,#1a2030);
+--lead:light-dark(#3048e0,#8196ff);--lead-2:light-dark(#7a3cf0,#b38bff);--lead-soft:light-dark(#e9edff,#1e2650);
+--ok:light-dark(#0f9a58,#4fd896);--bad:light-dark(#de3a2f,#ff7d72);--badbg:light-dark(#fde8e6,#3a1613);
+--shadow:0 1px 2px light-dark(#1b23400d,#0006),0 8px 30px light-dark(#1b234014,#0008);
+--grad:linear-gradient(135deg,var(--lead),var(--lead-2))}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Onest,system-ui,sans-serif;margin:0}
+.wrap{max-width:760px;margin:0 auto;padding:clamp(14px,3vw,32px) max(4vw,14px)}
+header{padding:clamp(20px,3vw,30px);border-radius:24px;background:var(--grad);color:#fff;box-shadow:0 12px 40px light-dark(#3048e040,#0009)}
+h1{margin:0;font-size:clamp(26px,4vw,38px);line-height:1.1;letter-spacing:-.02em;font-weight:800}
+header p{margin:6px 0 0;color:#ffffffd0;font-size:15px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:22px;padding:clamp(18px,3vw,28px);box-shadow:var(--shadow);margin-top:18px}
+h2{margin:0 0 6px;font-size:19px;font-weight:800}
+.hint{color:var(--mute);font-size:14px;margin:4px 0 12px}
+.hint a{color:var(--lead)}
+input{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink)}
+input:focus{outline:0;border-color:var(--lead);box-shadow:0 0 0 4px var(--lead-soft)}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>input{flex:1 1 200px}
+.btn{font:inherit;font-size:15px;font-weight:700;border:1.5px solid var(--line);background:var(--surface);color:var(--ink);border-radius:12px;padding:10px 16px;min-height:46px;cursor:pointer}
+.btn.primary{background:var(--grad);border-color:transparent;color:#fff}
+.btn.danger{background:var(--bad);border-color:transparent;color:#fff}
+.btn.small{min-height:36px;padding:6px 12px;font-size:14px}
+.btn:disabled{opacity:.5;cursor:default}
+.list{display:grid;gap:8px;margin-top:12px}
+.item{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 12px 10px 16px;border-radius:12px;background:var(--panel)}
+.item b{font-weight:700}.tag{font-size:12px;font-weight:700;color:var(--bad);background:var(--badbg);padding:3px 8px;border-radius:99px;margin-right:8px}
+.empty{color:var(--mute);font-size:15px;padding:8px 0}
+.msg{min-height:24px;margin:10px 0 0;font-weight:600;font-size:15px}.msg.ok{color:var(--ok)}.msg.bad{color:var(--bad)}
+ol{padding-left:20px;margin:6px 0 12px}ol li{margin:4px 0}
+code{font-family:ui-monospace,Menlo,monospace;font-size:.9em;background:var(--panel);padding:1px 6px;border-radius:6px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+</style></head><body>
+<div class="wrap">
+<header><h1>Админка теста</h1><p>Блокировка пользователей и сброс сессий для тренажёра по ТАУ.</p></header>
+<div id="app"></div>
+</div>
+<script>
+{
+const OWNER='sxnhizer',REPO='Testi-',BRANCH='main';
+const API=`https://api.github.com/repos/${OWNER}/${REPO}/contents/`;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+let token=ls.get('tau-admin-token'),bl={ids:[],names:[]},blSha=null;
+
+const toB64=str=>{const b=new TextEncoder().encode(str);let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode(...b.subarray(i,i+0x8000));return btoa(s)};
+const fromB64=b=>new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+async function gh(path,opt={}){
+  const r=await fetch(API+path+(opt.method?'':`?ref=${BRANCH}&t=${Date.now()}`),{...opt,headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'}});
+  if(!r.ok){const e=new Error((await r.json().catch(()=>({}))).message||r.status);e.status=r.status;throw e}
+  return r.json();
+}
+async function readFile(path){const j=await gh(path);return{text:fromB64(j.content),sha:j.sha}}
+async function writeFile(path,text,sha,message){return gh(path,{method:'PUT',body:JSON.stringify({message,content:toB64(text),sha,branch:BRANCH})})}
+
+function msg(t,ok){const m=$('msg');if(m){m.className='msg '+(ok?'ok':'bad');m.textContent=t}}
+
+function loginView(err){
+  $('app').innerHTML=`<div class="card"><h2>Вход для администратора</h2>
+  <p class="hint">Вход по токену GitHub с доступом только к репозиторию <code>${REPO}</code>. Токен хранится только в этом браузере.</p>
+  <form id="login" class="row"><input id="tok" type="password" placeholder="github_pat_…" autocomplete="off" required><button class="btn primary">Войти</button></form>
+  <p class="msg bad">${err||''}</p>
+  <p class="hint" style="margin-top:14px"><b>Как получить токен (один раз):</b></p>
+  <ol class="hint"><li>Откройте <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/personal-access-tokens/new</a></li>
+  <li>Token name — любое, Expiration — например, 90 дней.</li>
+  <li>Repository access → <b>Only select repositories</b> → <code>${REPO}</code>.</li>
+  <li>Permissions → Repository permissions → <b>Contents: Read and write</b>.</li>
+  <li><b>Generate token</b>, скопируйте и вставьте сюда.</li></ol></div>`;
+}
+async function load(){
+  try{const f=await readFile('blocked.json');blSha=f.sha;bl=JSON.parse(f.text);bl.ids=bl.ids||[];bl.names=bl.names||[]}
+  catch(e){if(e.status===404){bl={ids:[],names:[]};blSha=null}else throw e}
+}
+function mainView(){
+  const items=[...bl.names.map(n=>({k:'names',v:n,label:'имя'})),...bl.ids.map(n=>({k:'ids',v:n,label:'устройство'}))];
+  $('app').innerHTML=`
+  <div class="card"><div class="top"><h2>Заблокированы</h2><button class="btn small" id="logout">Выйти</button></div>
+  <div class="list">${items.length?items.map(x=>`<div class="item"><span><span class="tag">${x.label}</span><b>${esc(x.v)}</b></span><button class="btn small" data-un="${x.k}" data-v="${esc(x.v)}">Разблокировать</button></div>`).join(''):'<p class="empty">Пока никого.</p>'}</div></div>
+
+  <div class="card"><h2>Заблокировать</h2>
+  <p class="hint">По <b>имени</b>, которое человек ввёл при входе, или по <b>id устройства</b> — надёжнее, его не поменять сменой имени. Кто заходил, с каких устройств и с каким id, смотрите в <a href="https://${OWNER}.goatcounter.com/?filter=user%2F" target="_blank" rel="noopener">статистике GoatCounter</a> (строки вида «Имя · iPhone · Safari · id ab12cd»).</p>
+  <form id="addName" class="row"><input id="nameIn" placeholder="Имя и фамилия" required><button class="btn danger">Блок по имени</button></form>
+  <form id="addId" class="row" style="margin-top:8px"><input id="idIn" placeholder="id устройства, например ab12cd" required pattern="[a-z0-9]{4,12}"><button class="btn danger">Блок по id</button></form>
+  <p class="msg" id="msg"></p>
+  <p class="hint">Блокировка срабатывает у человека в течение 1–2 минут (иногда до 10 из‑за кэша GitHub), даже если тест у него уже открыт.</p></div>
+
+  <div class="card"><h2>Выкинуть всех</h2>
+  <p class="hint">Сбрасывает все открытые сессии: всем придётся заново ввести пароль. Пароль остаётся прежним.</p>
+  <form id="reset" class="row"><input id="qpw" type="password" placeholder="Пароль теста" required autocomplete="off"><button class="btn danger">Выкинуть всех</button></form>
+  <p class="msg" id="msg2"></p></div>`;
+}
+async function saveBl(what){
+  const text=JSON.stringify(bl,null,2)+'\n';
+  const r=await writeFile('blocked.json',text,blSha,'Admin: '+what);blSha=r.content.sha;
+}
+async function act(fn,what){
+  document.querySelectorAll('button').forEach(b=>b.disabled=true);
+  try{await load();fn();await saveBl(what);mainView();msg('Готово: '+what,true)}
+  catch(e){mainView();msg('Ошибка: '+e.message,false)}
+}
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const u8b64=u=>{let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode(...u.subarray(i,i+0x8000));return btoa(s)};
+async function kdf(pw,salt,it){const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function resetAll(pw){
+  const m=$('msg2');m.className='msg';m.textContent='Перешифровываю…';
+  const f=await readFile('questions.enc.json');const e=JSON.parse(f.text);
+  let pt;try{pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(e.iv)},await kdf(pw,b64(e.salt),e.it),b64(e.ct))}catch(x){throw new Error('неверный пароль теста')}
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},await kdf(pw,salt,e.it),pt));
+  const out=JSON.stringify({v:1,kdf:'PBKDF2-SHA256',it:e.it,salt:u8b64(salt),iv:u8b64(iv),ct:u8b64(ct)});
+  await writeFile('questions.enc.json',out,f.sha,'Admin: reset all sessions');
+}
+document.addEventListener('submit',async e=>{
+  e.preventDefault();const id=e.target.id;
+  if(id==='login'){
+    token=$('tok').value.trim();
+    try{await load();ls.set('tau-admin-token',token);mainView()}
+    catch(x){token=null;loginView(x.status===401?'Токен не подходит.':x.status===404||x.status===403?'У токена нет доступа к репозиторию '+REPO+'.':'Ошибка: '+x.message)}
+  }
+  if(id==='addName'){const v=$('nameIn').value.trim();if(v)act(()=>{if(!bl.names.some(n=>n.toLowerCase()===v.toLowerCase()))bl.names.push(v)},'block name '+v)}
+  if(id==='addId'){const v=$('idIn').value.trim().toLowerCase();if(v)act(()=>{if(!bl.ids.includes(v))bl.ids.push(v)},'block device '+v)}
+  if(id==='reset'){
+    const b=e.target.querySelector('button');b.disabled=true;
+    try{await resetAll($('qpw').value);$('msg2').className='msg ok';$('msg2').textContent='Готово: все сессии сброшены. Через 1–2 минуты всех попросит войти заново.'}
+    catch(x){$('msg2').className='msg bad';$('msg2').textContent='Ошибка: '+x.message}
+    b.disabled=false;
+  }
+});
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button');if(!t)return;
+  if(t.id==='logout'){ls.del('tau-admin-token');token=null;loginView()}
+  if(t.dataset.un){const k=t.dataset.un,v=t.dataset.v;act(()=>{bl[k]=bl[k].filter(x=>x!==v)},'unblock '+v)}
+});
+if(token){load().then(mainView).catch(x=>loginView(x.status===401?'Токен истёк или отозван, войдите заново.':'Ошибка: '+x.message))}else loginView();
+}
+</script>
+</body></html>

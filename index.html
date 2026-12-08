@@ -368,19 +368,49 @@ $('search').addEventListener('input',e=>{
   const hits=Q.map((q,i)=>[q,i]).filter(([q])=>q.q.toLowerCase().includes(s)).slice(0,8);
   $('found').innerHTML=hits.length?hits.map(([q,i])=>`<div data-i="${i}" style="cursor:pointer">${i+1}. ${fmt(q.q)}</div>`).join(''):'<div>Ничего не найдено</div>';
 });
-let curSalt=null,watch=null;
+let curSalt=null,watch=null,isBlocked=false;
+const ls={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+let devId=ls.get('tau-id');if(!devId){devId=Math.random().toString(36).slice(2,8);ls.set('tau-id',devId)}
+const norm=s=>String(s||'').trim().toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ');
+function devName(){
+  const u=navigator.userAgent;
+  const os=/iPhone/.test(u)?'iPhone':/iPad/.test(u)?'iPad':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows':/Mac OS/.test(u)?'Mac':/Linux/.test(u)?'Linux':'?';
+  const br=/OPR\/|Opera/.test(u)?'Opera':/Edg\//.test(u)?'Edge':/YaBrowser/.test(u)?'Яндекс':/CriOS|Chrome\//.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'?';
+  return os+' · '+br;
+}
+function leave(){clearInterval(watch);closeCall();Q=[];order=[];exam=null}
 function kick(){
-  clearInterval(watch);closeCall();
-  try{localStorage.removeItem('tau-pw')}catch(e){}
-  Q=[];order=[];exam=null;
-  gate('Пароль изменён. Введите новый пароль.');
+  leave();ls.del('tau-pw');
+  gate('Сессия сброшена администратором. Войди снова.');
+}
+function blockedScreen(){
+  leave();isBlocked=true;ls.set('tau-blocked','1');
+  $('card').innerHTML=`<div style="text-align:center;padding:30px 0"><div class="lock" style="background:linear-gradient(135deg,var(--bad),#f08a24)"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M6 6l12 12"/></svg></div>
+  <p class="q" style="margin:14px 0 6px">Доступ заблокирован</p><p class="hint">Администратор закрыл доступ к тесту для этого пользователя.</p></div>`;
+  document.querySelector('.modes').style.display='none';document.querySelector('.prefs').style.display='none';
+  clearInterval(watch);watch=setInterval(check,60000);
+}
+async function getBlocked(){
+  try{const r=await fetch('blocked.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)return null;return await r.json()}catch(e){return null}
+}
+function isListed(bl){
+  if(!bl)return false;
+  const n=norm(ls.get('tau-name'));
+  return (bl.ids||[]).includes(devId)||(!!n&&(bl.names||[]).map(norm).includes(n));
 }
 async function check(){
-  try{const e=await (await fetch('questions.enc.json?t='+Date.now(),{cache:'no-store'})).json();if(curSalt&&e.salt!==curSalt)kick()}catch(e){}
+  const bl=await getBlocked();
+  if(bl){
+    if(isListed(bl)){if(!isBlocked)blockedScreen();return}
+    if(isBlocked){isBlocked=false;ls.del('tau-blocked');clearInterval(watch);gate();return}
+  }
+  if(!curSalt||isBlocked)return;
+  try{const e=await (await fetch('questions.enc.json?t='+Date.now(),{cache:'no-store'})).json();if(e.salt!==curSalt)kick()}catch(e){}
 }
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(curSalt||isBlocked))check()});
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function decrypt(pw){
-  const e=await (await fetch('questions.enc.json',{cache:'no-store'})).json();
+  const e=await (await fetch('questions.enc.json?t='+Date.now(),{cache:'no-store'})).json();
   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(e.salt),iterations:e.it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
   const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(e.iv)},key,b64(e.ct));
@@ -388,31 +418,38 @@ async function decrypt(pw){
   return JSON.parse(new TextDecoder().decode(pt));
 }
 function gate(msg){
+  curSalt=null;
+  const nm=ls.get('tau-name')||'';
   $('card').innerHTML=`<form id="gate" style="display:grid;gap:12px;max-width:360px;margin:20px auto;text-align:center">
   <div class="lock"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
   <p class="q" style="margin:0">Тест защищён паролем</p>
+  <input class="search" id="nm" type="text" autocomplete="name" placeholder="Имя и фамилия" required minlength="2" maxlength="60" value="${esc(nm)}" style="margin:0">
   <input class="search" id="pw" type="password" autocomplete="current-password" placeholder="Пароль" required style="margin:0">
   <button class="btn primary" id="go" type="submit">Открыть</button>
   <p class="verdict bad" style="margin:0">${msg||''}</p>
-  <p class="hint" style="margin:0">Посещения учитываются в анонимной статистике.</p></form>`;
+  <p class="hint" style="margin:0">Входы записываются: имя, устройство и время.</p></form>`;
   document.querySelector('.modes').style.display='none';document.querySelector('.prefs').style.display='none';
-  $('pw').focus();
+  (nm?$('pw'):$('nm')).focus();
 }
 async function unlock(pw,silent){
   try{
     if(!silent){$('go').disabled=true;$('go').textContent='Проверяю…'}
-    start(await decrypt(pw));
+    const bl=await getBlocked();
+    if(isListed(bl)){blockedScreen();return}
+    const d=await decrypt(pw);
+    isBlocked=false;ls.del('tau-blocked');
+    start(d);
     clearInterval(watch);watch=setInterval(check,60000);
-    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&curSalt)check()});
+    ls.set('tau-pw',pw);
     if(!silent)track('login-ok','Вход: верный пароль');
-    try{localStorage.setItem('tau-pw',pw)}catch(e){}
+    track('user/'+devId,(ls.get('tau-name')||'без имени')+' · '+devName()+' · id '+devId);
   }catch(err){
-    try{localStorage.removeItem('tau-pw')}catch(e){}
+    ls.del('tau-pw');
     if(err&&err.name==='OperationError'&&!silent)track('login-fail','Вход: неверный пароль');
     gate(err&&err.name==='OperationError'?'Неверный пароль':'Не удалось загрузить вопросы. Проверь интернет.');
   }
 }
-document.addEventListener('submit',e=>{if(e.target.id==='gate'){e.preventDefault();unlock($('pw').value)}});
+document.addEventListener('submit',e=>{if(e.target.id==='gate'){e.preventDefault();const n=$('nm').value.trim();if(n.length<2)return;ls.set('tau-name',n);unlock($('pw').value)}});
 function start(d){
   document.querySelector('.prefs').style.display='';
   document.querySelector('.modes').style.display='';
@@ -421,7 +458,8 @@ function start(d){
   if(!valid||mode==='exam')setMode('seq');
   else{document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));show()}
 }
-let saved=null;try{saved=localStorage.getItem('tau-pw')}catch(e){}
-if(saved)unlock(saved,true);else gate();
+const saved=ls.get('tau-pw');
+if(ls.get('tau-blocked')){blockedScreen();check()}
+else if(saved&&ls.get('tau-name'))unlock(saved,true);else gate();
 }
 </script>
