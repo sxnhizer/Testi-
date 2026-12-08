@@ -100,6 +100,16 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;backgroun
 .opt .dim{color:var(--mute);font-weight:400}
 .opt .diff{font-weight:700}
 .list .hl{color:var(--lead)}
+.call{margin-top:16px;border-style:dashed;color:var(--lead);border-color:light-dark(#3048e066,#8196ff66);background:var(--lead-soft)}
+.call:disabled{opacity:.45}
+.modal{position:fixed;inset:0;z-index:40;background:#0b0e15a6;backdrop-filter:blur(4px);display:grid;place-items:center;padding:16px;animation:fade .2s}
+.sheet{background:var(--surface);border-radius:24px;padding:22px;max-width:380px;width:100%;text-align:center;box-shadow:0 20px 60px #0008;animation:pop .35s cubic-bezier(.2,1.4,.4,1)}
+.sheet img{width:220px;height:220px;border-radius:18px;display:block;margin:0 auto}
+.ring{font-weight:800;color:var(--lead);margin:12px 0 4px}
+.say{min-height:96px;margin:6px 0 16px;font-size:16px;line-height:1.5;text-align:left;background:var(--panel);border-radius:14px;padding:12px 14px}
+.say:empty{background:transparent}
+.sheet .btn{width:100%}
+@keyframes fade{from{opacity:0}}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes pop{0%{transform:scale(.94)}60%{transform:scale(1.03)}100%{transform:scale(1)}}
 @keyframes shake{0%,100%{transform:none}20%{transform:translateX(-7px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(3px)}}
@@ -174,6 +184,13 @@ function fmtQ(s){
   if(!hlOn)return fmt(s);
   return String(s).split('`').map((p,j)=>j%2?'<code>'+esc(p)+'</code>':hlText(p,j===0)).join('');
 }
+function diffs(texts){
+  const ws=texts.map(t=>t.split(' '));
+  const minL=Math.min(...ws.map(w=>w.length));
+  let a=0;while(a<minL-1&&ws.every(w=>w[a]===ws[0][a]))a++;
+  let b=0;while(b<minL-1-a&&ws.every(w=>w[w.length-1-b]===ws[0][ws[0].length-1-b]))b++;
+  return ws.map(w=>w.slice(a,w.length-b).join(' '));
+}
 function optsHtml(q){
   const texts=shuf.map(o=>q.o[o]);
   if(!hlOn||texts.length<2)return texts.map(fmt);
@@ -194,6 +211,38 @@ function prefs(){
   document.querySelectorAll('[data-n]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.n===nOpt));
   document.querySelectorAll('[data-h]').forEach(b=>b.setAttribute('aria-pressed',(b.dataset.h==='1')===hlOn));
 }
+const CALLS=[
+  a=>`Алло… ты время видел вообще?! Ладно. Мы это на паре разбирали, препод ещё мел сломал. Там было что-то про «${a}». Всё, я сплю.`,
+  a=>`О, ТАУ! Я эту тему завалил, но шпора осталась… так, где она… под чипсами… вот: «${a}». Никому не говори, что это от меня.`,
+  a=>`Брат, я в маршрутке, связь плохая… «${a}»… слышишь?.. Повторяю по буквам: «${a}». Всё, моя остановка.`,
+  a=>`Секунду, гуглю… интернет 3G, грузится как в 1868 году… Ага, вот: «${a}». Звони чаще, мне скучно.`,
+  a=>`Я на 80% уверен, что там «${a}». Остальные 20% — это паника и пельмени на плите.`,
+  a=>`Спросил у бабушки. Она сказала «${a}» и что в её время на ТАУ ходили пешком в снег.`,
+  a=>`Не знаю, что ты там решаешь, но староста в чат кидала: «${a}». А старосте я верю больше, чем себе.`,
+  a=>`Чё? Какой ещё вопрос в… ладно, я в зале, между подходами: «${a}». Не отвлекай, у меня ноги.`,
+  a=>`Я как раз смотрю лекцию на скорости 2x. Лектор только что сказал «${a}»… или «ну и так далее»… нет, точно «${a}».`,
+  a=>`Ты мне должен шаурму. Короче, в конспекте у меня жирно обведено «${a}», а рядом нарисован котик. Шаурму с двойным сыром, я запомню.`
+];
+let callTimer=null;
+function callFriend(){
+  if(exam||answered!==null)return;
+  const i=order[pos],q=Q[i],texts=shuf.map(o=>q.o[o]);
+  const right=shuf.indexOf(0);
+  let a=texts.length>1?diffs(texts)[right]:texts[0];
+  if(!a||a.length<3)a=texts[right];
+  const line=CALLS[Math.floor(Math.random()*CALLS.length)](a);
+  const m=document.createElement('div');m.className='modal';m.id='modal';
+  m.innerHTML=`<div class="sheet" role="dialog" aria-label="Звонок другу"><img src="friend.gif" alt="Сонный друг берёт трубку" width="220" height="220"><p class="ring">Звоним другу…</p><p class="say" id="say"></p><button class="btn primary" id="hang">Положить трубку</button></div>`;
+  document.body.appendChild(m);
+  $('call').disabled=true;track('hint-call','Подсказка: звонок другу');
+  let n=0;clearInterval(callTimer);
+  setTimeout(()=>{
+    const say=$('say');if(!say)return;
+    document.querySelector('.ring').textContent='Друг на связи';
+    callTimer=setInterval(()=>{say.textContent=line.slice(0,++n);if(n>=line.length)clearInterval(callTimer)},22);
+  },2600);
+}
+function closeCall(){clearInterval(callTimer);const m=$('modal');if(m)m.remove()}
 function stats(){
   const v=Object.values(st),ok=v.filter(x=>x==='ok').length;
   $('sDone').textContent=v.length+' / '+Q.length;
@@ -215,6 +264,7 @@ function setMode(m){
   show();
 }
 function show(){
+  closeCall();
   answered=null;
   const c=$('card');
   if(!order.length){c.innerHTML=`<p class="empty">${mode==='wrong'?'Ошибок пока нет. Порешай вопросы, и сюда попадут те, где ты ошибся.':'Нет вопросов.'}</p>`;grid();stats();save();return}
@@ -228,6 +278,7 @@ function show(){
   <p class="q">${fmtQ(q.q)}</p>
   <div class="opts">${optsHtml(q).map((h,k)=>`<button class="opt" data-k="${k}"><span class="k">${L[k]}</span><span>${h}</span></button>`).join('')}</div>
   <p class="verdict" id="verdict"></p>
+  ${exam?'':`<button class="btn call" id="call" ${was?'disabled':''}><span aria-hidden="true">📞</span> Звонок другу</button>`}
   <div class="nav"><button class="btn" id="prev" ${pos?'':'disabled'}>← Назад</button><button class="btn primary" id="next">${exam?'Дальше →':'Пропустить →'}</button></div>
   <p class="hint">Клавиши: 1–5 или А–Д выбрать ответ, Enter или → дальше, ← назад.</p>`;
   if(was){
@@ -251,6 +302,7 @@ function pick(k){
   seen[pos]={s:shuf,k};
   if(exam){exam.ans[i]=ok;bs.forEach((b,j)=>b.classList.toggle('pick',j===k));answered=k;return}
   answered=k;st[i]=ok?'ok':'bad';
+  if($('call'))$('call').disabled=true;
   bs.forEach((b,j)=>{b.disabled=true;if(j===right)b.classList.add('ok','fresh');else if(j===k)b.classList.add('bad','fresh')});
   const v=$('verdict');v.className='verdict '+(ok?'ok':'bad');
   v.textContent=ok?'Верно!':'Неверно. Правильный ответ: '+L[right]+'.';
@@ -286,6 +338,8 @@ function jump(i){
 }
 document.addEventListener('click',e=>{
   const t=e.target.closest('button,[data-i]');if(!t)return;
+  if(t.id==='call'){callFriend();return}
+  if(t.id==='hang'){closeCall();return}
   if(t.dataset.n){nOpt=+t.dataset.n;prefs();if(!seen[pos])show();else save();}
   else if(t.dataset.h){hlOn=t.dataset.h==='1';prefs();show();}
   else if(t.dataset.m)setMode(t.dataset.m);
@@ -299,7 +353,9 @@ document.addEventListener('click',e=>{
     st={};seen={};confirmReset=false;t.textContent='Сбросить прогресс';setMode(mode==='exam'?'seq':mode);
   }
 });
+document.addEventListener('click',e=>{if(e.target.id==='modal')closeCall()});
 document.addEventListener('keydown',e=>{
+  if($('modal')){if(e.key==='Escape')closeCall();return}
   if(e.target.tagName==='INPUT')return;
   const n='12345'.slice(0,shuf.length).indexOf(e.key),r=L.indexOf(e.key.toUpperCase()),k=n>=0?n:r;
   if(k>=0&&document.querySelector('.opt')){pick(k);return}
