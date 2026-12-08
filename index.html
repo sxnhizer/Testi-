@@ -208,11 +208,42 @@ $('search').addEventListener('input',e=>{
   const hits=Q.map((q,i)=>[q,i]).filter(([q])=>q.q.toLowerCase().includes(s)).slice(0,8);
   $('found').innerHTML=hits.length?hits.map(([q,i])=>`<div data-i="${i}" style="cursor:pointer">${i+1}. ${fmt(q.q)}</div>`).join(''):'<div>Ничего не найдено</div>';
 });
-fetch('questions.json').then(r=>r.json()).then(d=>{
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function decrypt(pw){
+  const e=await (await fetch('questions.enc.json',{cache:'no-store'})).json();
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(e.salt),iterations:e.it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+  const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(e.iv)},key,b64(e.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+function gate(msg){
+  $('card').innerHTML=`<form id="gate" style="display:grid;gap:12px;max-width:360px;margin:20px auto;text-align:center">
+  <p class="q" style="margin:0">Тест защищён паролем</p>
+  <input class="search" id="pw" type="password" autocomplete="current-password" placeholder="Пароль" required style="margin:0">
+  <button class="btn primary" id="go" type="submit">Открыть</button>
+  <p class="verdict bad" style="margin:0">${msg||''}</p></form>`;
+  document.querySelector('.modes').style.visibility='hidden';
+  $('pw').focus();
+}
+async function unlock(pw,silent){
+  try{
+    if(!silent){$('go').disabled=true;$('go').textContent='Проверяю…'}
+    start(await decrypt(pw));
+    try{localStorage.setItem('tau-pw',pw)}catch(e){}
+  }catch(err){
+    try{localStorage.removeItem('tau-pw')}catch(e){}
+    gate(err&&err.name==='OperationError'?'Неверный пароль':'Не удалось загрузить вопросы. Проверь интернет.');
+  }
+}
+document.addEventListener('submit',e=>{if(e.target.id==='gate'){e.preventDefault();unlock($('pw').value)}});
+function start(d){
+  document.querySelector('.modes').style.visibility='';
   Q=d;load();
   const valid=order.length&&order.every(i=>i<Q.length);
   if(!valid||mode==='exam')setMode('seq');
   else{document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===mode));show()}
-}).catch(()=>{$('card').innerHTML='<p class="empty">Не удалось загрузить вопросы. Обнови страницу.</p>'});
+}
+let saved=null;try{saved=localStorage.getItem('tau-pw')}catch(e){}
+if(saved)unlock(saved,true);else gate();
 }
 </script>
