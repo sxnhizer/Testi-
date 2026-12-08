@@ -368,12 +368,23 @@ $('search').addEventListener('input',e=>{
   const hits=Q.map((q,i)=>[q,i]).filter(([q])=>q.q.toLowerCase().includes(s)).slice(0,8);
   $('found').innerHTML=hits.length?hits.map(([q,i])=>`<div data-i="${i}" style="cursor:pointer">${i+1}. ${fmt(q.q)}</div>`).join(''):'<div>Ничего не найдено</div>';
 });
+let curSalt=null,watch=null;
+function kick(){
+  clearInterval(watch);closeCall();
+  try{localStorage.removeItem('tau-pw')}catch(e){}
+  Q=[];order=[];exam=null;
+  gate('Пароль изменён. Введите новый пароль.');
+}
+async function check(){
+  try{const e=await (await fetch('questions.enc.json?t='+Date.now(),{cache:'no-store'})).json();if(curSalt&&e.salt!==curSalt)kick()}catch(e){}
+}
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 async function decrypt(pw){
   const e=await (await fetch('questions.enc.json',{cache:'no-store'})).json();
   const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
   const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(e.salt),iterations:e.it,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
   const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(e.iv)},key,b64(e.ct));
+  curSalt=e.salt;
   return JSON.parse(new TextDecoder().decode(pt));
 }
 function gate(msg){
@@ -391,6 +402,8 @@ async function unlock(pw,silent){
   try{
     if(!silent){$('go').disabled=true;$('go').textContent='Проверяю…'}
     start(await decrypt(pw));
+    clearInterval(watch);watch=setInterval(check,60000);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&curSalt)check()});
     if(!silent)track('login-ok','Вход: верный пароль');
     try{localStorage.setItem('tau-pw',pw)}catch(e){}
   }catch(err){
