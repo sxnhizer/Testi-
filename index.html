@@ -105,13 +105,13 @@ code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em;backgroun
 <script>
 {
 const L='АБВГД';
-let Q=[],st={},mode='seq',order=[],pos=0,shuf=[],answered=null,exam=null,confirmReset=false;
+let Q=[],st={},seen={},mode='seq',order=[],pos=0,shuf=[],answered=null,exam=null,confirmReset=false;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=s=>esc(s).replace(/`([^`]+)`/g,'<code>$1</code>');
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const save=()=>{try{localStorage.setItem('tau-st',JSON.stringify({st,mode,pos,order}))}catch(e){}};
-const load=()=>{try{const d=JSON.parse(localStorage.getItem('tau-st')||'{}');st=d.st||{};if(d.mode&&d.mode!=='exam'){mode=d.mode;order=d.order||[];pos=d.pos||0}}catch(e){}};
+const save=()=>{try{localStorage.setItem('tau-st',JSON.stringify({st,mode,pos,order,seen}))}catch(e){}};
+const load=()=>{try{const d=JSON.parse(localStorage.getItem('tau-st')||'{}');st=d.st||{};if(d.mode&&d.mode!=='exam'){mode=d.mode;order=d.order||[];pos=d.pos||0;seen=d.seen||{}}}catch(e){}};
 
 function stats(){
   const v=Object.values(st),ok=v.filter(x=>x==='ok').length;
@@ -124,7 +124,7 @@ function grid(){
   $('grid').innerHTML=Q.map((_,i)=>`<button class="${st[i]||''}${i===cur?' cur':''}" data-i="${i}" title="Вопрос ${i+1}">${i+1}</button>`).join('');
 }
 function setMode(m){
-  mode=m;exam=null;pos=0;
+  mode=m;exam=null;pos=0;seen={};
   document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
   const all=Q.map((_,i)=>i);
   if(m==='seq')order=all;
@@ -139,7 +139,8 @@ function show(){
   if(!order.length){c.innerHTML=`<p class="empty">${mode==='wrong'?'Ошибок пока нет. Порешай вопросы, и сюда попадут те, где ты ошибся.':'Нет вопросов.'}</p>`;grid();stats();save();return}
   if(pos>=order.length){exam?examResult():finish();return}
   const i=order[pos],q=Q[i];
-  shuf=shuffle([0,1,2,3,4]);
+  const was=seen[pos];
+  shuf=was?was.s:shuffle([0,1,2,3,4]);
   const pct=Math.round(pos/order.length*100);
   const prev=exam?exam.ans[i]:undefined;
   c.innerHTML=`<div class="qhead"><span class="num">Вопрос ${i+1} · ${pos+1} из ${order.length}${exam?' · экзамен':''}</span><span class="bar"><i style="width:${pct}%"></i></span></div>
@@ -148,12 +149,24 @@ function show(){
   <p class="verdict" id="verdict"></p>
   <div class="nav"><button class="btn" id="prev" ${pos?'':'disabled'}>← Назад</button><button class="btn primary" id="next">${exam?'Дальше →':'Пропустить →'}</button></div>
   <p class="hint">Клавиши: 1–5 или А–Д выбрать ответ, Enter или → дальше, ← назад.</p>`;
+  if(was){
+    const bs=[...document.querySelectorAll('.opt')],right=shuf.indexOf(0);
+    if(exam)bs.forEach((b,j)=>b.classList.toggle('pick',j===was.k));
+    else{
+      answered=was.k;
+      bs.forEach((b,j)=>{b.disabled=true;if(j===right)b.classList.add('ok');else if(j===was.k)b.classList.add('bad')});
+      const v=$('verdict'),ok=was.k===right;v.className='verdict '+(ok?'ok':'bad');
+      v.textContent=ok?'Верно!':'Неверно. Правильный ответ: '+L[right]+'.';
+      $('next').textContent='Дальше →';
+    }
+  }
   grid();stats();save();
 }
 function pick(k){
   if(answered!==null&&!exam)return;
   const i=order[pos],right=shuf.indexOf(0),ok=k===right;
   const bs=[...document.querySelectorAll('.opt')];
+  seen[pos]={s:shuf,k};
   if(exam){exam.ans[i]=ok;bs.forEach((b,j)=>b.classList.toggle('pick',j===k));answered=k;return}
   answered=k;st[i]=ok?'ok':'bad';
   bs.forEach((b,j)=>{b.disabled=true;if(j===right)b.classList.add('ok');else if(j===k)b.classList.add('bad')});
@@ -179,7 +192,7 @@ function examResult(){
   exam=null;grid();stats();save();
 }
 function jump(i){
-  if(exam||mode!=='seq'){mode='seq';exam=null;order=Q.map((_,j)=>j);document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==='seq'))}
+  if(exam||mode!=='seq'){mode='seq';exam=null;seen={};order=Q.map((_,j)=>j);document.querySelectorAll('.modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==='seq'))}
   pos=order.indexOf(i);show();$('card').scrollIntoView({behavior:'smooth',block:'start'});
 }
 document.addEventListener('click',e=>{
@@ -192,7 +205,7 @@ document.addEventListener('click',e=>{
   else if(t.dataset.i!==undefined)jump(+t.dataset.i);
   else if(t.id==='reset'){
     if(!confirmReset){confirmReset=true;t.textContent='Точно сбросить? Нажми ещё раз';setTimeout(()=>{confirmReset=false;t.textContent='Сбросить прогресс'},3000);return}
-    st={};confirmReset=false;t.textContent='Сбросить прогресс';setMode(mode==='exam'?'seq':mode);
+    st={};seen={};confirmReset=false;t.textContent='Сбросить прогресс';setMode(mode==='exam'?'seq':mode);
   }
 });
 document.addEventListener('keydown',e=>{
